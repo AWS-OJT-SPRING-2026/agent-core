@@ -132,15 +132,17 @@ async def invoke(payload):
     # Config with thread_id for memory persistence
     config = {"configurable": {"thread_id": session_id}}
 
-    # Run the agent
-    result = await agent.ainvoke(
+    # Stream the agent events
+    async for event in agent.astream_events(
         {"messages": [HumanMessage(content=prompt)]},
         config=config,
-    )
-
-    return {
-        "result": result["messages"][-1].content
-    }
+        version="v2"
+    ):
+        kind = event["event"]
+        if kind == "on_chat_model_stream":
+            content = event["data"]["chunk"].content
+            if content:
+                yield {"token": content}
 
 if __name__ == "__main__":
     app.run()

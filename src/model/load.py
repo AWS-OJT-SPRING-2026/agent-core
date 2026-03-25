@@ -26,6 +26,6 @@ def load_model() -> ChatOpenAI:
     return ChatOpenAI(
         model=MODEL_ID,
         api_key=_get_api_key(),
-        max_tokens=400,
+        max_tokens=300,
         temperature=0.3
     )
