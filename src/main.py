@@ -12,6 +12,7 @@ from langchain.tools import tool
 from dotenv import load_dotenv
 
 load_dotenv()
+load_dotenv(".env.local", override=True)
 # ========================
 # System Prompt - Tutor AI
 # ========================
@@ -60,7 +61,7 @@ app = BedrockAgentCoreApp(
     middleware=[
         Middleware(
             CORSMiddleware,
-            allow_origins=[os.getenv("FRONTEND_URL")],
+            allow_origins=[os.getenv("FRONTEND_URL", "*")],
             allow_methods=["*"],
             allow_headers=["*"],
         )
