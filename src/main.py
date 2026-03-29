@@ -125,22 +125,22 @@ async def invoke(payload):
         "prompt": "user message here",
         "session_id": "optional-session-id-for-memory"
     }
+    Streams tokens as SSE: data: {"token": "..."}\n\n
     """
     prompt = payload.get("prompt", "Xin chào!")
     session_id = payload.get("session_id", "default")
 
-    # Config with thread_id for memory persistence
     config = {"configurable": {"thread_id": session_id}}
 
-    # Run the agent
-    result = await agent.ainvoke(
+    async for event in agent.astream_events(
         {"messages": [HumanMessage(content=prompt)]},
         config=config,
-    )
-
-    return {
-        "result": result["messages"][-1].content
-    }
+        version="v2",
+    ):
+        if event["event"] == "on_chat_model_stream":
+            chunk = event["data"]["chunk"]
+            if chunk.content:
+                yield {"token": chunk.content}
 
 if __name__ == "__main__":
     app.run()
