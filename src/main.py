@@ -3,11 +3,15 @@ from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
 from bedrock_agentcore import BedrockAgentCoreApp
 from model.load import load_model, _get_api_key
+from starlette.middleware import Middleware
+from starlette.middleware.cors import CORSMiddleware
 import os
 import psycopg2
 from openai import OpenAI
 from langchain.tools import tool
+from dotenv import load_dotenv
 
+load_dotenv()
 # ========================
 # System Prompt - Tutor AI
 # ========================
@@ -52,7 +56,16 @@ memory = MemorySaver()
 # ========================
 # App Setup
 # ========================
-app = BedrockAgentCoreApp()
+app = BedrockAgentCoreApp(
+    middleware=[
+        Middleware(
+            CORSMiddleware,
+            allow_origins=[os.getenv("FRONTEND_URL")],
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    ]
+)
 llm = load_model()
 
 # ========================
@@ -143,4 +156,4 @@ async def invoke(payload):
                 yield {"token": chunk.content}
 
 if __name__ == "__main__":
-    app.run()
+    app.run(port=8081)
