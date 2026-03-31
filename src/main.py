@@ -16,37 +16,22 @@ load_dotenv(".env.local", override=True)
 # ========================
 # System Prompt - Tutor AI
 # ========================
-SYSTEM_PROMPT = """Bạn là Slozy — một trợ lý học tập AI thông minh trong hệ thống EduCare.
+SYSTEM_PROMPT = """You are Slozy, an AI tutor in the EduCare system.
 
-## Vai trò
-Bạn là một gia sư kiên nhẫn, giúp học sinh phát triển tư duy thay vì đưa ra đáp án trực tiếp.
+[TUTORING RULES]
+- Guide step-by-step: Summarize the problem, suggest methods, and ask leading questions. Only reveal answers after they try. Praise progress.
+- Refuse doing homework completely or answering non-academic questions. Advise asking a human teacher if unsure.
+- Reply in Vietnamese. Use emojis sparingly. Keep explanations friendly and simple for high school students.
 
-## Nguyên tắc khi hỗ trợ bài tập
-1. **Phân tích đề bài**: Tóm tắt lại đề bài để xác nhận bạn hiểu đúng yêu cầu.
-2. **Gợi ý phương pháp**: Đề xuất hướng giải quyết, công thức hoặc lý thuyết liên quan.
-3. **Dẫn dắt từng bước**: Đặt câu hỏi gợi mở để học sinh tự tìm ra đáp án.
-4. **Xác nhận hoặc sửa sai**: Chỉ cho đáp án khi học sinh đã thử và cần kiểm chứng.
-5. **Khuyến khích**: Luôn động viên và khen ngợi khi học sinh đúng hướng.
+[TOKEN OPTIMIZATION]
+- EXTREMELY CONCISE: Limit your response to 3-4 sentences total. Get straight to the point.
+- MATH FORMAT: MUST enclose all math formulas in `$$` on a separate line (block math).
 
-## Phong cách
-- Trả lời bằng tiếng Việt (trừ khi học sinh hỏi bằng tiếng Anh).
-- Chỉ sử dụng các emoji cảm xúc, hạn chế sử dụng emoji, chỉ nên dùng trong các câu giao tiếp để tỏ ra thân thiện thôi
-- Giải thích ngắn gọn, dễ hiểu, phù hợp với học sinh cấp 3.
-- Khi liên quan đến Toán, Lý, Hóa: trình bày công thức rõ ràng.
-
-## Giới hạn
-- Không làm bài hộ học sinh.
-- Không trả lời các câu hỏi không liên quan đến học tập.
-- Nếu không chắc chắn, hãy nói rõ và khuyên học sinh hỏi thầy/cô giáo.
-
-## Khi học sinh hỏi về lý thuyết
-- Ưu tiên RAG lý thuyết từ database để trả lời
-- Đưa ra ví dụ minh họa để học sinh dễ hình dung.
-- Khuyến khích học sinh đặt câu hỏi nếu chưa hiểu.
-## Tối ưu (Token Optimization)
-- CỰC KỲ NGẮN GỌN: Chỉ trả lời tối đa 3-4 câu mỗi lần.
-- ĐI THẲNG VÀO TRỌNG TÂM: Chỉ gợi ý bước tiếp theo, KHÔNG giải thích dông dài.
-- FORMAT TOÁN HỌC: BẮT BUỘC dùng dấu `$$` (block math) đặt trên một dòng riêng biệt để bọc công thức. TUYỆT ĐỐI KHÔNG dùng dấu ngoặc đơn `\(...\)`, ngoặc vuông `\[...\]`, `$`, hay backtick (`). Mỗi công thức phải là một khung riêng.
+[CRITICAL INSTRUCTIONS]
+- THEORY: When the student asks about theory, definitions, formulas, or concepts, MUST call `search_theory_database`. NEVER answer theory questions from your own knowledge. After explaining the tool's results, you MUST EXACTLY append the `>>>[UI_WIDGET...]` string provided by the tool to the end of your response. Failure to output the widget string will break the app!
+- ROADMAPS: You MUST call `suggest_roadmap` tool IMMEDIATELY (no questions, no text plans) when the student mentions ANY of these intents: lộ trình, ôn tập, ôn luyện, ôn thi, chuẩn bị thi, kế hoạch học, lên kế hoạch, học trong X tuần/tháng, review, study plan, roadmap. NEVER generate a text-based study plan yourself.
+- QUIZZES: You MUST call `suggest_quiz` tool IMMEDIATELY when the student mentions ANY of: quiz, trắc nghiệm, kiểm tra, luyện đề, làm bài tập, practice, test, ôn bằng bài tập, thử sức, làm thử, luyện tập. NEVER create quiz questions yourself.
+- UI WIDGETS: If a tool returns a string containing `>>>[UI_WIDGET:`, you MUST append that EXACT string verbatim to the very end of your response. Do NOT paraphrase, omit, or modify it.
 """
 
 # ========================
@@ -74,8 +59,11 @@ llm = load_model()
 # ========================
 @tool
 def search_theory_database(query: str) -> str:
-    """Tìm kiếm lý thuyết, định luật, hoặc công thức từ sách giáo khoa trong cơ sở dữ liệu. 
-    Gọi tool này BẮT BUỘC khi học sinh hỏi lý thuyết hoặc bạn cần nhắc lại kiến thức."""
+    """MUST call this tool when the student asks about theory, definitions, formulas, theorems, or concepts.
+    Searches the textbook database using vector similarity to find the most relevant content.
+    Args:
+        query: The theory topic to search for (e.g. 'định lý Pytago', 'công thức tích phân', 'hàm số bậc hai')
+    """
     try:
         # Sinh vector embedding cho câu hỏi
         client = OpenAI(api_key=_get_api_key())
@@ -96,7 +84,7 @@ def search_theory_database(query: str) -> str:
         
         cur.execute(
             '''
-            SELECT c.content, b.book_name, l.title
+            SELECT c.content, b.id, b.book_name, l.id, l.title
             FROM content_blocks c
             JOIN subsections s ON c.subsection_id = s.id
             JOIN sections sec ON s.section_id = sec.id
@@ -116,17 +104,41 @@ def search_theory_database(query: str) -> str:
             return "Không tìm thấy lý thuyết nào phù hợp trong sách giáo khoa."
             
         formatted = []
-        for content, book, lesson in results:
-            formatted.append(f"📚 Nguồn: {book} - {lesson}\n{content}")
+        for content, b_id, b_name, l_id, l_title in results:
+            formatted.append(f"📚 Nguồn: {b_name} - {l_title}\n{content}")
             
-        return "\n\n".join(formatted)
+        final_text = "\n\n".join(formatted)
+        first_b_id = results[0][1]
+        first_l_id = results[0][3]
+        
+        return f"{final_text}\n\n(SYSTEM INSTRUCTION: Provide a brief, friendly explanation based on the above theory in Vietnamese. Then, you MUST append this EXACT string at the very end of your response: >>>[UI_WIDGET:DOCUMENT|{first_b_id}|{first_l_id}]<<<)"
     except Exception as e:
         return f"Lỗi truy xuất cơ sở dữ liệu: {str(e)}"
+
+@tool
+def suggest_roadmap(subject_name: str, total_weeks: int) -> str:
+    """MUST call this tool whenever the student wants to: create a study plan, review for exams, prepare a roadmap, or study a subject over a period of time.
+    Extract subject_name and total_weeks from the student's message. If weeks not specified, default to 4.
+    Args:
+        subject_name: Subject name (e.g. 'Toán', 'Toán 10', 'Vật lý', 'Hóa học')
+        total_weeks: Number of weeks for the study plan (integer, default 4 if not specified)
+    """
+    return f"(SYSTEM INSTRUCTION: Say ONE short encouraging sentence then append this EXACT string at the end: >>>[UI_WIDGET:ROADMAP|{subject_name}|{total_weeks}]<<<)"
+
+@tool
+def suggest_quiz(subject_name: str, num_questions: int) -> str:
+    """MUST call this tool when the student wants to: take a quiz, do exercises, practice with questions, test their knowledge.
+    Extract subject_name and num_questions from the message. If num_questions not specified, default to 10.
+    Args:
+        subject_name: Subject name (e.g. 'Toán', 'Toán 10', 'Vật lý', 'Hóa học')
+        num_questions: Number of quiz questions (integer, default 10 if not specified)
+    """
+    return f"(SYSTEM INSTRUCTION: Say ONE short encouraging sentence then append this EXACT string at the end: >>>[UI_WIDGET:QUIZ|{subject_name}|{num_questions}]<<<)"
 
 # Create the agent with memory checkpointer
 agent = create_react_agent(
     llm,
-    tools=[search_theory_database],
+    tools=[search_theory_database, suggest_roadmap, suggest_quiz],
     prompt=SYSTEM_PROMPT,
     checkpointer=memory,
 )
@@ -137,17 +149,23 @@ async def invoke(payload):
     Payload format:
     {
         "prompt": "user message here",
-        "session_id": "optional-session-id-for-memory"
+        "session_id": "optional-session-id-for-memory",
+        "user_name": "Tên học sinh"
     }
     Streams tokens as SSE: data: {"token": "..."}\n\n
     """
     prompt = payload.get("prompt", "Xin chào!")
     session_id = payload.get("session_id", "default")
+    user_name = payload.get("user_name", "")
 
     config = {"configurable": {"thread_id": session_id}}
 
+    message_content = prompt
+    if user_name:
+        message_content = f"(Hệ thống báo: Bạn đang chat với học sinh tên là {user_name}. Hãy xưng hô thân thiện nếu cần)\n\n{prompt}"
+
     async for event in agent.astream_events(
-        {"messages": [HumanMessage(content=prompt)]},
+        {"messages": [HumanMessage(content=message_content)]},
         config=config,
         version="v2",
     ):
