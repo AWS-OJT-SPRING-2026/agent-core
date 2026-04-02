@@ -1,6 +1,5 @@
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.prebuilt import create_react_agent
-from langgraph.checkpoint.memory import MemorySaver
 from bedrock_agentcore import BedrockAgentCoreApp
 from model.load import load_model, _get_api_key
 from starlette.middleware import Middleware
@@ -35,9 +34,32 @@ SYSTEM_PROMPT = """You are Slozy, an AI tutor in the EduCare system.
 """
 
 # ========================
-# Memory (in-process)
+# Memory (AgentCore managed)
 # ========================
-memory = MemorySaver()
+def _init_memory():
+    """
+    Cloud: Dùng AgentCoreMemorySaver (persistent, AWS managed)
+    Local: Dùng MemorySaver (RAM, cho dev/test)
+    """
+    if os.getenv("LOCAL_DEV") == "1":
+        from langgraph.checkpoint.memory import MemorySaver
+        return MemorySaver()
+    else:
+        try:
+            from langgraph_checkpoint_aws import AgentCoreMemorySaver
+            memory_id = os.getenv("AGENTCORE_MEMORY_ID")
+            if not memory_id:
+                raise ValueError("AGENTCORE_MEMORY_ID is missing")
+            return AgentCoreMemorySaver(
+                memory_id=memory_id,
+                region_name="ap-southeast-1"
+            )
+        except Exception as e:
+            print(f"⚠️ AgentCore Memory init failed ({e}), falling back to MemorySaver")
+            from langgraph.checkpoint.memory import MemorySaver
+            return MemorySaver()
+
+memory = _init_memory()
 
 # ========================
 # App Setup
@@ -52,8 +74,8 @@ app = BedrockAgentCoreApp(
         )
     ]
 )
-llm = load_model()
-
+# LLM will be lazy loaded in get_agent()
+_agent_instance = None
 # ========================
 # Tools
 # ========================
@@ -75,10 +97,10 @@ def search_theory_database(query: str) -> str:
         
         # Kết nối Postgres để thực hiện tìm kiếm vector
         conn = psycopg2.connect(
-            host="localhost",
-            database="EDU_CARE",
-            user="postgres",
-            password="123456"
+            host=os.getenv("DB_HOST", "localhost"),
+            database=os.getenv("DB_NAME", "EDU_CARE"),
+            user=os.getenv("DB_USER", "postgres"),
+            password=os.getenv("DB_PASSWORD", "")
         )
         cur = conn.cursor()
         
@@ -135,13 +157,17 @@ def suggest_quiz(subject_name: str, num_questions: int) -> str:
     """
     return f"(SYSTEM INSTRUCTION: Say ONE short encouraging sentence then append this EXACT string at the end: >>>[UI_WIDGET:QUIZ|{subject_name}|{num_questions}]<<<)"
 
-# Create the agent with memory checkpointer
-agent = create_react_agent(
-    llm,
-    tools=[search_theory_database, suggest_roadmap, suggest_quiz],
-    prompt=SYSTEM_PROMPT,
-    checkpointer=memory,
-)
+def get_agent():
+    global _agent_instance
+    if _agent_instance is None:
+        llm = load_model()
+        _agent_instance = create_react_agent(
+            llm,
+            tools=[search_theory_database, suggest_roadmap, suggest_quiz],
+            prompt=SYSTEM_PROMPT,
+            checkpointer=memory,
+        )
+    return _agent_instance
 
 @app.entrypoint
 async def invoke(payload):
@@ -158,12 +184,18 @@ async def invoke(payload):
     session_id = payload.get("session_id", "default")
     user_name = payload.get("user_name", "")
 
-    config = {"configurable": {"thread_id": session_id}}
+    config = {
+        "configurable": {
+            "thread_id": session_id,
+            "actor_id": user_name if user_name else "anonymous_user"
+        }
+    }
 
     message_content = prompt
     if user_name:
         message_content = f"(Hệ thống báo: Bạn đang chat với học sinh tên là {user_name}. Hãy xưng hô thân thiện nếu cần)\n\n{prompt}"
 
+    agent = get_agent()
     async for event in agent.astream_events(
         {"messages": [HumanMessage(content=message_content)]},
         config=config,
@@ -175,4 +207,5 @@ async def invoke(payload):
                 yield {"token": chunk.content}
 
 if __name__ == "__main__":
-    app.run(port=8081)
+    port = int(os.environ.get("PORT", 8080))
+    app.run(port=port)

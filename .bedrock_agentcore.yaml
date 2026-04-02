@@ -1,21 +1,21 @@
-default_agent: slozy_Agent
+default_agent: slozy_agent
 agents:
-  slozy_Agent:
-    name: slozy_Agent
+  slozy_agent:
+    name: slozy_agent
     language: python
-    node_version: null
-    entrypoint: /Users/levinh/AWS_WEB/slozy/src/main.py
-    deployment_type: direct_code_deploy
-    runtime_type: PYTHON_3_10
-    platform: linux/amd64
-    container_runtime: null
-    source_path: /Users/levinh/AWS_WEB/slozy/src
+    node_version: '20'
+    entrypoint: /Users/levinh/AWS_WEB/agent-core/src/main.py
+    deployment_type: container
+    runtime_type: null
+    platform: linux/arm64
+    container_runtime: docker
+    source_path: /Users/levinh/AWS_WEB/agent-core
     aws:
-      execution_role: null
-      execution_role_auto_create: true
-      account: null
-      region: null
-      ecr_repository: null
+      execution_role: arn:aws:iam::982092375481:role/AmazonBedrockAgentCoreSDKRuntime-ap-southeast-1-deb9feb109
+      execution_role_auto_create: false
+      account: '982092375481'
+      region: ap-southeast-1
+      ecr_repository: 982092375481.dkr.ecr.ap-southeast-1.amazonaws.com/bedrock-agentcore-slozy_agent
       ecr_auto_create: false
       s3_path: null
       s3_auto_create: true
@@ -30,21 +30,21 @@ agents:
         idle_runtime_session_timeout: null
         max_lifetime: null
     bedrock_agentcore:
-      agent_id: null
-      agent_arn: null
-      agent_session_id: null
+      agent_id: slozy_agent-41V41aAl4L
+      agent_arn: arn:aws:bedrock-agentcore:ap-southeast-1:982092375481:runtime/slozy_agent-41V41aAl4L
+      agent_session_id: 624326aa-c1ce-4de4-b916-20685aecf323
     codebuild:
       project_name: null
       execution_role: null
       source_bucket: null
     memory:
-      mode: NO_MEMORY
-      memory_id: null
-      memory_arn: null
-      memory_name: null
+      mode: STM_ONLY
+      memory_id: slozy_agent_mem-Vnv5dUFjGT
+      memory_arn: arn:aws:bedrock-agentcore:ap-southeast-1:982092375481:memory/slozy_agent_mem-Vnv5dUFjGT
+      memory_name: slozy_agent_mem
       event_expiry_days: 30
-      first_invoke_memory_check_done: false
-      was_created_by_toolkit: false
+      first_invoke_memory_check_done: true
+      was_created_by_toolkit: true
     identity:
       credential_providers: []
       workload: null
@@ -58,5 +58,5 @@ agents:
     request_header_configuration: null
     oauth_configuration: null
     api_key_env_var_name: OPENAI_API_KEY
-    api_key_credential_provider_name: null
+    api_key_credential_provider_name: slozy_agent_openai_api_key
     is_generated_by_agentcore_create: true
