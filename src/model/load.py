@@ -1,44 +1,60 @@
 import os
-from langchain_openai import ChatOpenAI
-from bedrock_agentcore.identity.auth import requires_api_key
+import boto3
+from langchain_aws import ChatBedrockConverse
 from dotenv import load_dotenv
 
-@requires_api_key(provider_name=os.getenv("BEDROCK_AGENTCORE_MODEL_PROVIDER_API_KEY_NAME", ""))
-def _identity_api_key_provider(api_key: str) -> str:
-    """Nhận API key từ AgentCore Identity Service (dùng trên cloud)"""
-    return api_key
-
+# Giữ lại hàm này cho phần embedding (RAG search) vẫn dùng OpenAI
 def _get_api_key() -> str:
     """
-    Lấy API key:
-    - Cloud: Từ AgentCore Identity Service (bảo mật, mã hóa)
-    - Local: Từ file .env.local
+    Lấy OpenAI API key (chỉ dùng cho embedding, KHÔNG dùng cho LLM nữa):
+    - Local: Từ file .env / .env.local
+    - Cloud: Từ env var được inject bởi AgentCore
+    """
+    load_dotenv(".env.local", override=True)
+    load_dotenv(".env", override=True)
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise ValueError("Missing OPENAI_API_KEY for embedding service")
+    return api_key
+
+
+# ========================
+# Bedrock LLM Configuration
+# ========================
+MODEL_ID = "apac.anthropic.claude-sonnet-4-20250514-v1:0"
+
+
+def _get_bedrock_client():
+    """
+    Get Bedrock Runtime client:
+    - Cloud: Dùng IAM role từ AgentCore execution role (tự động)
+    - Local: Dùng AWS credentials từ .env
     """
     if os.getenv("LOCAL_DEV") == "1":
         load_dotenv(".env.local", override=True)
-        return os.getenv("OPENAI_API_KEY")
+        load_dotenv(".env", override=True)
+        return boto3.client(
+            "bedrock-runtime",
+            region_name=os.getenv("AWS_REGION", "ap-southeast-1"),
+            aws_access_key_id=os.getenv("AWS_ACCESS_KEY"),
+            aws_secret_access_key=os.getenv("AWS_SECRET_KEY"),
+        )
     else:
-        try:
-            return _identity_api_key_provider()
-        except Exception:
-            # Fallback: đọc từ env var (inject bởi agentcore deploy)
-            load_dotenv(".env.local", override=True)
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
-                raise ValueError("Missing OPENAI_API_KEY: Identity Service failed and no env var found")
-            return api_key
+        # Trên cloud, IAM role tự cung cấp credentials
+        return boto3.client(
+            "bedrock-runtime",
+            region_name=os.getenv("AWS_REGION", "ap-southeast-1"),
+        )
 
-MODEL_ID = "gpt-5.1"
 
-def load_model() -> ChatOpenAI:
+def load_model() -> ChatBedrockConverse:
     """
-    Get authenticated OpenAI model client.
-    Uses AgentCore Identity for API key management in deployed environments,
-    and falls back to .env file for local development.
+    Get authenticated Bedrock Claude model client.
+    Sử dụng Claude Sonnet 4 trên AWS Bedrock thay cho OpenAI GPT.
     """
-    return ChatOpenAI(
-        model=MODEL_ID,
-        api_key=_get_api_key(),
+    return ChatBedrockConverse(
+        client=_get_bedrock_client(),
+        model_id=MODEL_ID,
         max_tokens=400,
-        temperature=0.3
+        temperature=0.3,
     )

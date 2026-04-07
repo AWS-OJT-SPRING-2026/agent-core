@@ -32,11 +32,11 @@ agents:
     bedrock_agentcore:
       agent_id: slozy_agent-41V41aAl4L
       agent_arn: arn:aws:bedrock-agentcore:ap-southeast-1:982092375481:runtime/slozy_agent-41V41aAl4L
-      agent_session_id: 624326aa-c1ce-4de4-b916-20685aecf323
+      agent_session_id: null
     codebuild:
-      project_name: null
-      execution_role: null
-      source_bucket: null
+      project_name: bedrock-agentcore-slozy_agent-builder
+      execution_role: arn:aws:iam::982092375481:role/AmazonBedrockAgentCoreSDKCodeBuild-ap-southeast-1-deb9feb109
+      source_bucket: bedrock-agentcore-codebuild-sources-982092375481-ap-southeast-1
     memory:
       mode: STM_ONLY
       memory_id: slozy_agent_mem-Vnv5dUFjGT

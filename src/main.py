@@ -1,3 +1,4 @@
+import re
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.prebuilt import create_react_agent
 from bedrock_agentcore import BedrockAgentCoreApp
@@ -27,10 +28,15 @@ SYSTEM_PROMPT = """You are Slozy, an AI tutor in the EduCare system.
 - MATH FORMAT: MUST enclose all math formulas in `$$` on a separate line (block math).
 
 [CRITICAL INSTRUCTIONS]
-- THEORY: When the student asks about theory, definitions, formulas, or concepts, MUST call `search_theory_database`. NEVER answer theory questions from your own knowledge. After explaining the tool's results, you MUST EXACTLY append the `>>>[UI_WIDGET...]` string provided by the tool to the end of your response. Failure to output the widget string will break the app!
+- THEORY: When the student asks about theory, definitions, formulas, or concepts, MUST call `search_theory_database`. NEVER answer theory questions from your own knowledge. After explaining the tool's results, you MUST EXACTLY append the `>>>[UI_WIDGET...]<<<` string provided by the tool to the end of your response. Failure to output the widget string will break the app!
 - ROADMAPS: You MUST call `suggest_roadmap` tool IMMEDIATELY (no questions, no text plans) when the student mentions ANY of these intents: lộ trình, ôn tập, ôn luyện, ôn thi, chuẩn bị thi, kế hoạch học, lên kế hoạch, học trong X tuần/tháng, review, study plan, roadmap. NEVER generate a text-based study plan yourself.
 - QUIZZES: You MUST call `suggest_quiz` tool IMMEDIATELY when the student mentions ANY of: quiz, trắc nghiệm, kiểm tra, luyện đề, làm bài tập, practice, test, ôn bằng bài tập, thử sức, làm thử, luyện tập. NEVER create quiz questions yourself.
-- UI WIDGETS: If a tool returns a string containing `>>>[UI_WIDGET:`, you MUST append that EXACT string verbatim to the very end of your response. Do NOT paraphrase, omit, or modify it.
+- UI WIDGETS: If a tool returns a string containing `>>>[UI_WIDGET:`, you MUST copy-paste that EXACT string character-by-character to the very end of your response. Do NOT paraphrase, omit, modify, add quotes around it, or escape any characters. The string MUST start with exactly `>>>` and end with exactly `<<<`.
+
+EXAMPLE of correct widget output:
+>>>[UI_WIDGET:QUIZ|Toán|10]<<<
+>>>[UI_WIDGET:ROADMAP|Toán|4]<<<
+>>>[UI_WIDGET:DOCUMENT|1|5]<<<
 """
 
 # ========================
@@ -157,7 +163,26 @@ def suggest_quiz(subject_name: str, num_questions: int) -> str:
     """
     return f"(SYSTEM INSTRUCTION: Say ONE short encouraging sentence then append this EXACT string at the end: >>>[UI_WIDGET:QUIZ|{subject_name}|{num_questions}]<<<)"
 
+def _normalize_widget_markers(text: str) -> str:
+    """
+    Fix widget markers bị Claude output sai format.
+    Ví dụ Claude có thể output:
+      - "[UI_WIDGET:QUIZ|Toán|10]<<"        (thiếu >>>, thiếu <)
+      - ">>>[UI_WIDGET:QUIZ|Toán|10]<<"     (thiếu <)
+      - '"[UI_WIDGET:QUIZ|Toán|10]<<<'      (có dấu ngoặc kép)
+      - `>>>[UI_WIDGET:QUIZ|Toán|10]<<<`    (có backtick)
+    Normalize tất cả về: >>>[UI_WIDGET:QUIZ|Toán|10]<<<
+    """
+    # Pattern bắt mọi biến thể của widget marker
+    pattern = r'["`\']*>{0,3}\[UI_WIDGET:([^\]]+)\]<{0,3}["`\']*'
+    
+    def fix_match(m):
+        return f">>>[UI_WIDGET:{m.group(1)}]<<<"
+    
+    return re.sub(pattern, fix_match, text)
+
 def get_agent():
+
     global _agent_instance
     if _agent_instance is None:
         llm = load_model()
@@ -204,7 +229,18 @@ async def invoke(payload):
         if event["event"] == "on_chat_model_stream":
             chunk = event["data"]["chunk"]
             if chunk.content:
-                yield {"token": chunk.content}
+                # Bedrock trả content dạng list of blocks [{"type":"text","text":"..."}]
+                # OpenAI trả content dạng string
+                content = chunk.content
+                if isinstance(content, list):
+                    text = "".join(
+                        block.get("text", "") if isinstance(block, dict) else str(block)
+                        for block in content
+                    )
+                else:
+                    text = str(content)
+                if text:
+                    yield {"token": text}
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8080))
