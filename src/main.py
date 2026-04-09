@@ -34,7 +34,7 @@ SYSTEM_PROMPT = """You are Slozy, an AI tutor in the EduCare system.
 - UI WIDGETS: If a tool returns a string containing `>>>[UI_WIDGET:`, you MUST copy-paste that EXACT string character-by-character to the very end of your response. Do NOT paraphrase, omit, modify, add quotes around it, or escape any characters. The string MUST start with exactly `>>>` and end with exactly `<<<`.
 
 EXAMPLE of correct widget output:
->>>[UI_WIDGET:QUIZ|Toán|10]<<<
+>>>[UI_WIDGET:QUIZ|Toán|10]...<<< OR >>>[UI_WIDGET:QUIZ|Toán|10|Mệnh đề, Hàm số]<<<
 >>>[UI_WIDGET:ROADMAP|Toán|4]<<<
 >>>[UI_WIDGET:DOCUMENT|1|5]<<<
 """
@@ -154,13 +154,17 @@ def suggest_roadmap(subject_name: str, total_weeks: int) -> str:
     return f"(SYSTEM INSTRUCTION: Say ONE short encouraging sentence then append this EXACT string at the end: >>>[UI_WIDGET:ROADMAP|{subject_name}|{total_weeks}]<<<)"
 
 @tool
-def suggest_quiz(subject_name: str, num_questions: int) -> str:
+def suggest_quiz(subject_name: str, num_questions: int, topics: str = "") -> str:
     """MUST call this tool when the student wants to: take a quiz, do exercises, practice with questions, test their knowledge.
     Extract subject_name and num_questions from the message. If num_questions not specified, default to 10.
+    If the student specifies parts of knowledge, topics or lessons to practice, provide them in the topics argument as a comma separated string.
     Args:
         subject_name: Subject name (e.g. 'Toán', 'Toán 10', 'Vật lý', 'Hóa học')
         num_questions: Number of quiz questions (integer, default 10 if not specified)
+        topics: Specific topics or lessons to practice (e.g. 'Mệnh đề', 'Tích phân'). Leave empty if not specified.
     """
+    if topics:
+        return f"(SYSTEM INSTRUCTION: Say ONE short encouraging sentence then append this EXACT string at the end: >>>[UI_WIDGET:QUIZ|{subject_name}|{num_questions}|{topics}]<<<)"
     return f"(SYSTEM INSTRUCTION: Say ONE short encouraging sentence then append this EXACT string at the end: >>>[UI_WIDGET:QUIZ|{subject_name}|{num_questions}]<<<)"
 
 def _normalize_widget_markers(text: str) -> str:
